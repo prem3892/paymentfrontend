@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Home Page</title>
+</head>
+
+<body>
+    <center>
+        object entry
+    </center>
+</body>
+<script>
+ const raw = {
+  "101": "{\"qty\":2,\"price\":500}",
+  "202": "{\"qty\":1,\"price\":250}"
+};
+
+const x =  Object.entries(raw).map(([id, val])=>({
+    productId:Number(id),
+    ...JSON.parse(val)
+}))
+console.log(x)
+const d=  {}
+const s =  "con";
+    if(s in d){
+        console.log('found')
+    }else{
+        console.log('not found')
+    }
+</script>
+</html>

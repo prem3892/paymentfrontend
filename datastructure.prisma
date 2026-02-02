@@ -1,0 +1,249 @@
+Prisma Database Schema (COMPLETE)
+
+///////////////////////
+User / Driver / Vendor Models
+(Using role-based access in a single table)
+
+model User {
+  id            String        @id @default(uuid())
+  name          String
+  email         String        @unique
+  password      String?
+  phone         String?
+  role          Role          @default(USER)
+
+  // Profile for Driver
+  driverProfile DriverProfile?
+
+  // Vendor relation
+  vendor        Vendor?
+
+  // Orders placed by User
+  orders        Order[]
+
+  // Driver assigned orders
+  assignedOrders Order[]      @relation("AssignedDriver")
+
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+enum Role {
+  USER
+  VENDOR
+  DRIVER
+  ADMIN
+}
+
+
+
+////Driver Profile
+///(Drivers have ratings, current location, and online/offline state)
+model DriverProfile {
+  id          String    @id @default(uuid())
+  userId      String    @unique
+  user        User      @relation(fields: [userId], references: [id])
+
+  photoUrl    String?
+  rating      Float     @default(5.0)
+  totalRides  Int       @default(0)
+  isOnline    Boolean   @default(false)
+
+  currentLat  Float?
+  currentLng  Float?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+/////Vendor (Store Owner)
+model Vendor {
+  id          String     @id @default(uuid())
+  userId      String     @unique
+  user        User       @relation(fields: [userId], references: [id])
+
+  storeName   String
+  gstNumber   String?
+  logoUrl     String?
+  address     String?
+
+  products    Product[]
+  orders      Order[]
+
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+///product model
+model Product {
+  id          String    @id @default(uuid())
+  vendorId    String
+  vendor      Vendor    @relation(fields: [vendorId], references: [id])
+
+  name        String
+  description String?
+  price       Float
+  stock       Int       @default(0)
+  imageUrl    String?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  orderItems  OrderItem[]
+}
+
+/// Orders + Auto-Assign Driver + 10-Second Acceptance
+///📦 Order
+
+model Order {
+  id            String        @id @default(uuid())
+  userId        String
+  user          User          @relation(fields: [userId], references: [id])
+
+  vendorId      String
+  vendor        Vendor        @relation(fields: [vendorId], references: [id])
+
+  totalAmount   Float
+  status        OrderStatus   @default(PENDING)
+
+  // Delivery Partner Assignment
+  assignedDriverId String?
+  assignedDriver    User?      @relation("AssignedDriver", fields: [assignedDriverId], references: [id])
+
+  driverAccepted   Boolean     @default(false)
+  driverDeadline   DateTime?   // 10 sec deadline time
+
+  deliveryLat      Float
+  deliveryLng      Float
+  deliveryAddress  String
+
+  // Relations
+  items            OrderItem[]
+  invoice          Invoice?
+
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+enum OrderStatus {
+  PENDING
+  DRIVER_ASSIGNED
+  DRIVER_ACCEPTED
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELED
+}
+
+
+///🧾 Order Items
+model OrderItem {
+  id        String   @id @default(uuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id])
+
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+
+  quantity  Int
+  price     Float
+
+  createdAt DateTime @default(now())
+}
+
+
+///🧾 Invoice Model
+///(Automatically created when order is placed)
+model Invoice {
+  id          String   @id @default(uuid())
+  orderId     String   @unique
+  order       Order    @relation(fields: [orderId], references: [id])
+
+  invoiceNumber String @unique
+  paymentStatus PaymentStatus @default(PENDING)
+  paymentMethod String?
+  paidAt       DateTime?
+
+  createdAt    DateTime @default(now())
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+}
+
+
+///⭐ Ratings
+///(User → Driver ratings after order delivered)
+model Rating {
+  id        String   @id @default(uuid())
+  orderId   String   @unique
+  order     Order    @relation(fields: [orderId], references: [id])
+
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+
+  driverId  String
+  driver    User     @relation(fields: [driverId], references: [id])
+
+  rating    Int
+  review    String?
+
+  createdAt DateTime @default(now())
+}
+
+
+////📞 Virtual Call / Masked Number (Exotel style)
+model VirtualCallMap {
+  id            String   @id @default(uuid())
+  userId        String
+  driverId      String
+  virtualNumber String   @unique
+
+  createdAt     DateTime @default(now())
+  expiresAt     DateTime
+}
+
+
+
+
+
+/////////////////////////////////////
+🚀 Auto Assign Driver Logic (Backend Idea)
+When user places order:
+
+Save order → status = PENDING
+
+Fetch nearest online driver
+
+order by earth_distance(ll_to_earth(driverLat, driverLng), ll_to_earth(userLat, userLng))
+limit 1
+
+
+Assign driver
+
+Set driverDeadline = now() + 10 seconds
+
+Push notification → driver must accept within 10 seconds
+
+If driver doesn't accept:
+
+Auto-assign next nearest driver
+
+Repeat until accepted
+
+🎉 User App Info
+
+User can see:
+
+Driver photo (driverProfile.photoUrl)
+
+Driver rating (driverProfile.rating)
+
+Call driver → using VirtualCallMap.virtualNumber
+
+Real-time driver location (socket updates):
+
+DriverProfile.currentLat
+
+DriverProfile.currentLng
